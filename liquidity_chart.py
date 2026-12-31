@@ -64,7 +64,8 @@ def swings(d, col, fn, w=2):
 
 
 def find_setup(m15, rule="4h", ratio=16):
-    h4 = m15.set_index("time").resample(rule).agg(
+    week = {"closed": "left", "label": "left"} if rule.startswith("W") else {}
+    h4 = m15.set_index("time").resample(rule, **week).agg(
         {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna().reset_index()
     h4 = h4.iloc[-48:].reset_index(drop=True)
     peak = int(h4.high.iloc[-8:].idxmax())
@@ -253,7 +254,7 @@ def chart_ltf(m15, s, sgn, symbol, demo, fmt, path="chart_15m.png", tf="15m"):
     ax.set_xlim(-1, right)
     ax.set_ylim(min(ys) - pad * .7, max(ys) + pad * (2.2 if sgn > 0 else .7))
     ax.yaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter(fmt))
-    time_axis(ax, d, "%H:%M", 24)
+    time_axis(ax, d, "%d %b" if tf in ("4h", "1d") else "%H:%M", 24)
     fig.savefig(path)
     plt.close(fig)
 

@@ -8,6 +8,8 @@
 هر سبک فقط وقتی فرستاده می‌شه که «جهت تازه» پیدا کنه. دور اول فقط وضعیت فعلی ثبت می‌شه.
 """
 import json
+from collections import Counter
+import numpy as np
 import os
 import random
 import sys
@@ -50,12 +52,16 @@ TOPICS = {                      # آیدی تاپیک: سبک‌هایی که م
 TOPIC_OF = {name: topic for topic, names in TOPICS.items() for name in names}
 TERMS_LINK = ""                 # لینک پیام «شرایط استفاده» (خالی = نشون داده نمی‌شه)
 START_LINK = "https://t.me/QuantexAI_Trader/1092"
-TIMEFRAMES = ["1h", "4h"]       # مثلاً: "1m", "15m", "1h", "4h", "1d"
+TIMEFRAMES = ["1d", "4h", "1h", "30m", "15m", "5m"]   # از بزرگ به کوچیک، که سقف پیام اول به تایم‌فریم‌های مهم‌تر برسه
 TOP = 20                        # تعداد ارزهای پرحجم
-MAX_PER_ROUND = 5               # سقف پیام در هر دور، که کانال شلوغ نشه
+MAX_PER_ROUND = 5               # سقف پیام هر سبک در هر دور
 SEND_CHART = True               # عکس چارت + متن
 ICT = True
+# ICT دو تایم‌فریم لازم داره: (ورود، ساختار، قانون resample، چند کندل ورود = یک کندل ساختار)
+ICT_PAIRS = [("1d", "1w", "W-MON", 7), ("4h", "1w", "W-MON", 42), ("1h", "1d", "1D", 24),
+             ("30m", "4h", "4h", 8), ("15m", "4h", "4h", 16), ("5m", "1h", "1h", 12)]
 DELAY = 4
+HISTORY_DAYS = 10               # حداقل این‌قدر تاریخچه برای تحلیلِ «الان» گرفته می‌شه
 
 HOSTS = ["https://api.binance.com", "https://data-api.binance.vision"]
 STABLE = {"USDC", "FDUSD", "TUSD", "DAI", "USDP", "BUSD", "USD1", "USDE", "EUR", "PAXG", "XUSD", "RLUSD", "BFUSD"}
@@ -209,8 +215,16 @@ def top_symbols():
     return [r["symbol"] for r in rows[:TOP]]
 
 
-def klines(symbol, interval, limit=1000):
-    data = binance("/api/v3/klines", symbol=symbol, interval=interval, limit=limit)
+def klines(symbol, interval):
+    minutes = int(interval[:-1]) * {"m": 1, "h": 60, "d": 1440}[interval[-1]]
+    need = max(1000, HISTORY_DAYS * 1440 // minutes + 300)   # ۳۰۰ کندل اضافه برای اندیکاتورها
+    data, end = [], {}
+    while len(data) < need:                 # بایننس هر بار حداکثر ۱۰۰۰ کندل می‌ده
+        page = binance("/api/v3/klines", symbol=symbol, interval=interval, limit=1000, **end)
+        data = page + data
+        if len(page) < 1000:
+            break
+        end = {"endTime": page[0][0] - 1}
     df = pd.DataFrame(data).iloc[:-1, :6]          # کندل باز حذف می‌شه تا جهت هی عوض نشه
     df.columns = ["time", "open", "high", "low", "close", "volume"]
     df["time"] = pd.to_datetime(df["time"], unit="ms")
@@ -409,7 +423,7 @@ def load_state():
 
 def save_state(state):
     with open("auto_state.tmp", "w", encoding="utf-8") as f:
-        json.dump(state, f)
+        json.dump(state, f, default=lambda o: o.item())  # اعداد numpy (مثل int64) به عدد معمولی تبدیل می‌شن
     os.replace("auto_state.tmp", "auto_state.json")
 
 
@@ -423,7 +437,7 @@ def is_new(state, key, value):
 
 
 def scan(state, symbols):
-    sent = 0
+    sent = Counter()      # شمارنده‌ی جدا برای هر سبک
     for tf in TIMEFRAMES:
         for symbol in symbols:
             try:
@@ -439,7 +453,9 @@ def scan(state, symbols):
                 key = f"{mark}|{name}"
                 try:
                     side, facts, _ = run_style(name, fn, data, symbol, tf)
-                    if not is_new(state, key, side) or sent >= MAX_PER_ROUND:
+                    if key not in state["dir"] and side:     # همین الان سیگنال فعاله
+                        state["dir"][key] = 0          # یعنی هنوز ارسال نشده
+                    if not is_new(state, key, side) or sent[name] >= MAX_PER_ROUND:
                         continue
                     path = None
                     if SEND_CHART:
@@ -447,7 +463,7 @@ def scan(state, symbols):
                     if send(message(name, symbol, tf, side, facts), path, name):
                         state["dir"][key] = side
                         record(state, name, symbol, side)
-                        sent += 1
+                        sent[name] += 1
                         print("✅", symbol, tf, name)
                 except Exception as error:     # خطای یک سبک، بقیه رو متوقف نکنه
                     report("warning", f"خطای سبک {name} روی {symbol} {tf}: {type(error).__name__}: {error}")
@@ -455,44 +471,47 @@ def scan(state, symbols):
             save_state(state)
             print(f"📥 {symbol} {tf} بررسی شد", flush=True)
     if ICT:
-        sent = scan_ict(state, symbols, sent)
-    return sent
+        sent["ICT"] = scan_ict(state, symbols, 0)
+    return sum(sent.values())
 
 
 def scan_ict(state, symbols, sent):
-    for symbol in symbols:
-        try:
-            df = klines(symbol, "15m")
-            mark, last = f"{symbol}|ICT", str(df.time.iat[-1])
-            if len(df) < 300 or state["candle"].get(mark) == last:
-                continue
-            side, setup, sign, source = 0, None, 1, df
-            for sgn, src in ((1, df), (-1, lq.mirror(df))):
-                found = lq.find_setup(src)
-                if found and found["status"].endswith("Open"):
-                    side, setup, sign, source = -sgn, found, sgn, src
-                    break
-            state["candle"][mark] = last
-            value = f"{side}|{df.time.iat[setup['p15']]}" if setup else ""
-            if not is_new(state, mark, value) or sent >= MAX_PER_ROUND:
-                continue
-            path = None
-            if SEND_CHART:
-                use_renderer(True)
-                path = os.path.join("out", "chart_15m.png")
-                price = df.close.iat[-1]
-                fmt = "%.5f" if price < 10 else "%.4f" if price < 100 else "%.2f"
-                lq.chart_ltf(source, setup, sign, symbol, False, fmt, path)
-                plt.close("all")
-            facts = [("Liquidity", "جارو شد"), ("Structure", "برگشت در 15m")]
-            if send(message("ICT", symbol, "4h + 15m", side, facts), path, "ICT"):
-                state["dir"][mark] = value
-                record(state, "ICT", symbol, side)
-                sent += 1
-                print("✅", symbol, "ICT")
-        except Exception as error:
-            report("warning", f"خطای ICT (دیتا یا محاسبه) روی {symbol}: {type(error).__name__}: {error}")
-    save_state(state)
+    for low, high, rule, ratio in ICT_PAIRS:
+        for symbol in symbols:
+            try:
+                df = klines(symbol, low)
+                mark, last = f"{symbol}|{low}|ICT", str(df.time.iat[-1])
+                if len(df) < 300 or state["candle"].get(mark) == last:
+                    continue
+                side, setup, sign, source = 0, None, 1, df
+                for sgn, src in ((1, df), (-1, lq.mirror(df))):
+                    found = lq.find_setup(src, rule=rule, ratio=ratio)
+                    if found and found["status"].endswith("Open"):
+                        side, setup, sign, source = -sgn, found, sgn, src
+                        break
+                state["candle"][mark] = last
+                value = f"{side}|{df.time.iat[setup['p15']]}" if setup else ""
+                if mark not in state["dir"] and setup:
+                    state["dir"][mark] = ""
+                if not is_new(state, mark, value) or sent >= MAX_PER_ROUND:
+                    continue
+                path = None
+                if SEND_CHART:
+                    use_renderer(True)
+                    path = os.path.join("out", "chart_ict.png")
+                    price = df.close.iat[-1]
+                    fmt = "%.5f" if price < 10 else "%.4f" if price < 100 else "%.2f"
+                    lq.chart_ltf(source, setup, sign, symbol, False, fmt, path, tf=low)
+                    plt.close("all")
+                facts = [("Liquidity", "جارو شد"), ("Structure", f"برگشت در {low}")]
+                if send(message("ICT", symbol, f"{high} + {low}", side, facts), path, "ICT"):
+                    state["dir"][mark] = value
+                    record(state, "ICT", symbol, side)
+                    sent += 1
+                    print("✅", symbol, low, "ICT")
+            except Exception as error:
+                report("warning", f"خطای ICT (دیتا یا محاسبه) روی {symbol} {low}: {type(error).__name__}: {error}")
+        save_state(state)
     return sent
 
 
@@ -523,7 +542,7 @@ def main():
     deadline = time.time() + minutes * 60 if minutes else float("inf")
     state = load_state()
     if not state["dir"]:
-        print("دور اول: فقط وضعیت فعلی ثبت می‌شه؛ از تغییر بعدی ارسال شروع می‌شه.")
+        print("دور اول: سیگنال‌هایی که همین الان فعالن ارسال می‌شن.")
     started_at = (datetime.now(timezone.utc) + timedelta(hours=3, minutes=30)).strftime("%Y-%m-%d %H:%M")
     hello = f"🤖 ربات در حال اجراست\n🕒 {started_at} (تهران)"
     if os.getenv("WORKFLOW_NAME"):
