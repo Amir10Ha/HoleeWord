@@ -8,7 +8,7 @@
 هر سبک فقط وقتی فرستاده می‌شه که «جهت تازه» پیدا کنه. دور اول فقط وضعیت فعلی ثبت می‌شه.
 """
 import json
-from collections import Counter
+from collections import Counter, deque
 import numpy as np
 import os
 import random
@@ -61,6 +61,9 @@ ICT = True
 ICT_PAIRS = [("1d", "1w", "W-MON", 7), ("4h", "1w", "W-MON", 42), ("1h", "1d", "1D", 24),
              ("30m", "4h", "4h", 8), ("15m", "4h", "4h", 16), ("5m", "1h", "1h", 12)]
 DELAY = 4
+# حداقل فاصله‌ی دو تحلیلِ هم‌تایم‌فریم (ثانیه)، مشترک بین همه‌ی سبک‌ها
+TF_GAP = {"5m": 30, "15m": 45, "30m": 60, "1h": 90, "4h": 120, "1d": 180}
+MIN_GAP = 8                     # حداقل فاصله‌ی هر دو تحلیل (هر تحلیل ۱ پیامه؛ سقف تلگرام ۲۰ پیام در دقیقه)
 HISTORY_DAYS = 10               # حداقل این‌قدر تاریخچه برای تحلیلِ «الان» گرفته می‌شه
 
 HOSTS = ["https://api.binance.com", "https://data-api.binance.vision"]
@@ -260,9 +263,22 @@ def message(name, symbol, tf, side, facts):
     return f"### 🎯 استراتژی {title} · {symbol}\n\n**{opener}**\n\n{table}\n> 🔎 {sentence}\n\n{links}\n\n{tag}"
 
 
+MAX_PER_MINUTE = 12             # سقف قطعی پیام در دقیقه (عکس و متن با هم یک پیام)
+# اول اجرا پر فرض می‌شه، که پیام‌های اجرای قبلی هم توی همین دقیقه حساب بشن
+MESSAGE_TIMES = deque([time.monotonic()] * MAX_PER_MINUTE, maxlen=MAX_PER_MINUTE)
+
+
+def wait_slot():
+    if len(MESSAGE_TIMES) == MAX_PER_MINUTE:
+        wait = MESSAGE_TIMES[0] + 61 - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+
+
 def telegram(method, files=None, **data):
     for _ in range(4):
         url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+        wait_slot()
         try:
             if files:
                 r = requests.post(url, data=data, files=files, timeout=90).json()
@@ -271,6 +287,8 @@ def telegram(method, files=None, **data):
         except (requests.RequestException, ValueError) as e:
             report("error", f"اتصال تلگرام برقرار نشد ({method}): {type(e).__name__}")
             return None          # دوباره نمی‌فرستیم که تکراری نشه
+        finally:
+            MESSAGE_TIMES.append(time.monotonic())
         if r.get("ok"):
             return r["result"]
         if r.get("error_code") == 429:
@@ -283,13 +301,16 @@ def telegram(method, files=None, **data):
 def send(text, chart_path, name=None):
     # بدون name یعنی تاپیک «گفتگو» (General) که message_thread_id نمی‌خواد
     topic = {"message_thread_id": TOPIC_OF[name]} if name else {}
-    extra = {}
     if chart_path and os.path.exists(chart_path):
+        # عکس و متن توی «یک» پیام: عکس بالا، جدول و توضیح زیرش
         with open(chart_path, "rb") as f:
-            photo = telegram("sendPhoto", files={"photo": ("chart.png", f.read(), "image/png")}, chat_id=GROUP, **topic)
-        if photo:
-            extra["reply_parameters"] = {"message_id": photo["message_id"]}
-    ok = telegram("sendRichMessage", chat_id=GROUP, rich_message={"markdown": text}, **topic, **extra)
+            photo = f.read()
+        rich = {"markdown": "![](tg://photo?id=chart)\n\n" + text,
+                "media": [{"id": "chart", "media": {"type": "photo", "media": "attach://chart_file"}}]}
+        ok = telegram("sendRichMessage", files={"chart_file": ("chart.png", photo, "image/png")},
+                      chat_id=GROUP, rich_message=json.dumps(rich, ensure_ascii=False), **topic)
+    else:
+        ok = telegram("sendRichMessage", chat_id=GROUP, rich_message={"markdown": text}, **topic)
     time.sleep(DELAY)
     return ok is not None
 
@@ -436,6 +457,38 @@ def is_new(state, key, value):
     return True
 
 
+QUEUE = {}          # سیگنال‌های منتظر ارسال
+LAST_SENT = {}      # زمان آخرین ارسال هر تایم‌فریم
+SENT = [0]
+
+
+def flush(state):
+    """حداکثر یک تحلیل می‌فرسته، اگه فاصله‌ها رعایت شده باشه."""
+    now = time.time()
+    if now - LAST_SENT.get("any", 0) < MIN_GAP:
+        return
+    for tf in TIMEFRAMES:
+        if now - LAST_SENT.get(tf, 0) < TF_GAP[tf]:
+            continue
+        key = next((k for k, item in QUEUE.items() if item["tf"] == tf), None)
+        if key is None:
+            continue
+        item = QUEUE.pop(key)
+        name, symbol, side = item["name"], item["symbol"], item["side"]
+        try:
+            path = item["draw"]() if SEND_CHART else None
+            if send(message(name, symbol, item["label"], side, item["facts"]), path, name):
+                state["dir"][key] = item["value"]
+                record(state, name, symbol, side)
+                save_state(state)
+                SENT[0] += 1
+                print("✅", symbol, tf, name, flush=True)
+        except Exception as error:
+            report("warning", f"ارسال {name} روی {symbol} {tf} ارور داد: {type(error).__name__}: {error}")
+        LAST_SENT[tf] = LAST_SENT["any"] = time.time()
+        return
+
+
 def scan(state, symbols):
     sent = Counter()      # شمارنده‌ی جدا برای هر سبک
     for tf in TIMEFRAMES:
@@ -455,21 +508,22 @@ def scan(state, symbols):
                     side, facts, _ = run_style(name, fn, data, symbol, tf)
                     if key not in state["dir"] and side:     # همین الان سیگنال فعاله
                         state["dir"][key] = 0          # یعنی هنوز ارسال نشده
-                    if not is_new(state, key, side) or sent[name] >= MAX_PER_ROUND:
+                    if not is_new(state, key, side):
+                        QUEUE.pop(key, None)      # سیگنال دیگه معتبر نیست
                         continue
-                    path = None
-                    if SEND_CHART:
-                        path = run_style(name, fn, data, symbol, tf, render=True)[2]
-                    if send(message(name, symbol, tf, side, facts), path, name):
-                        state["dir"][key] = side
-                        record(state, name, symbol, side)
+                    if key not in QUEUE:
+                        if sent[name] >= MAX_PER_ROUND:
+                            continue
                         sent[name] += 1
-                        print("✅", symbol, tf, name)
+                    draw = lambda n=name, f=fn, d=data, c=symbol, t=tf: run_style(n, f, d, c, t, render=True)[2]
+                    QUEUE[key] = dict(tf=tf, label=tf, name=name, symbol=symbol, side=side,
+                                      value=side, facts=facts, draw=draw)
                 except Exception as error:     # خطای یک سبک، بقیه رو متوقف نکنه
                     report("warning", f"خطای سبک {name} روی {symbol} {tf}: {type(error).__name__}: {error}")
             state["candle"][mark] = last
             save_state(state)
-            print(f"📥 {symbol} {tf} بررسی شد", flush=True)
+            print(f"📥 {symbol} {tf} بررسی شد (در صف: {len(QUEUE)})", flush=True)
+            flush(state)
     if ICT:
         sent["ICT"] = scan_ict(state, symbols, 0)
     return sum(sent.values())
@@ -493,22 +547,26 @@ def scan_ict(state, symbols, sent):
                 value = f"{side}|{df.time.iat[setup['p15']]}" if setup else ""
                 if mark not in state["dir"] and setup:
                     state["dir"][mark] = ""
-                if not is_new(state, mark, value) or sent >= MAX_PER_ROUND:
+                if not is_new(state, mark, value):
+                    QUEUE.pop(mark, None)
                     continue
-                path = None
-                if SEND_CHART:
+                if mark not in QUEUE:
+                    if sent >= MAX_PER_ROUND:
+                        continue
+                    sent += 1
+
+                def draw(src=source, found=setup, sgn=sign, c=symbol, t=low, price=df.close.iat[-1]):
                     use_renderer(True)
                     path = os.path.join("out", "chart_ict.png")
-                    price = df.close.iat[-1]
                     fmt = "%.5f" if price < 10 else "%.4f" if price < 100 else "%.2f"
-                    lq.chart_ltf(source, setup, sign, symbol, False, fmt, path, tf=low)
+                    lq.chart_ltf(src, found, sgn, c, False, fmt, path, tf=t)
                     plt.close("all")
+                    return path
+
                 facts = [("Liquidity", "جارو شد"), ("Structure", f"برگشت در {low}")]
-                if send(message("ICT", symbol, f"{high} + {low}", side, facts), path, "ICT"):
-                    state["dir"][mark] = value
-                    record(state, "ICT", symbol, side)
-                    sent += 1
-                    print("✅", symbol, low, "ICT")
+                QUEUE[mark] = dict(tf=low, label=f"{high} + {low}", name="ICT", symbol=symbol, side=side,
+                                   value=value, facts=facts, draw=draw)
+                flush(state)
             except Exception as error:
                 report("warning", f"خطای ICT (دیتا یا محاسبه) روی {symbol} {low}: {type(error).__name__}: {error}")
         save_state(state)
@@ -541,6 +599,7 @@ def main():
     minutes = float(sys.argv[sys.argv.index("--minutes") + 1]) if "--minutes" in sys.argv else None
     deadline = time.time() + minutes * 60 if minutes else float("inf")
     state = load_state()
+    state["candle"] = {}      # صف بعد از ری‌استارت خالیه، پس همه دوباره بررسی می‌شن
     if not state["dir"]:
         print("دور اول: سیگنال‌هایی که همین الان فعالن ارسال می‌شن.")
     started_at = (datetime.now(timezone.utc) + timedelta(hours=3, minutes=30)).strftime("%Y-%m-%d %H:%M")
@@ -549,7 +608,7 @@ def main():
         hello += f"\n⚙️ {os.getenv('WORKFLOW_NAME')}"
     if telegram("sendMessage", chat_id=GROUP, text=hello):
         print("✅ پیام شروع فرستاده شد", flush=True)
-    symbols, refreshed, total = [], 0, 0
+    symbols, refreshed = [], 0
     while True:
         try:
             if time.time() - refreshed > 3600:
@@ -557,20 +616,24 @@ def main():
                 print("ارزها:", " ".join(s.replace("USDT", "") for s in symbols))
             daily_summary(state)
             started = time.time()
-            count = scan(state, symbols)
-            total += count
-            print(time.strftime("%H:%M"), f"بررسی تموم شد ({int(time.time() - started)} ثانیه)، ارسال: {count}")
+            scan(state, symbols)
+            print(time.strftime("%H:%M"), f"بررسی تموم شد ({int(time.time() - started)} ثانیه)، ارسال تا الان: {SENT[0]}، در صف: {len(QUEUE)}")
         except requests.RequestException as error:
             report("error", f"اتصال بایننس ارور داد: {type(error).__name__}: {error}")
             if once:
                 sys.exit(1)
         if once or time.time() + 60 >= deadline:
+            while once and QUEUE:
+                flush(state)
+                time.sleep(1)
             break
-        time.sleep(60)
+        for _ in range(60):
+            flush(state)
+            time.sleep(1)
     summary = os.getenv("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
-            f.write(f"### گزارش اجرا\n- سیگنال ارسال‌شده: {total}\n- خطا و هشدار: {len(ERRORS)}\n")
+            f.write(f"### گزارش اجرا\n- سیگنال ارسال‌شده: {SENT[0]}\n- خطا و هشدار: {len(ERRORS)}\n")
             f.writelines(f"  - {e}\n" for e in ERRORS[-20:])
 
 
