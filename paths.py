@@ -6,12 +6,13 @@ from matplotlib.patches import Rectangle
 INK, GREY = "#0b0b0b", "#8a8d93"
 # از لایهٔ ساختار فقط چیزی که همان سبک استفاده می‌کند
 PARTS = {"smc": {"bos", "sweep", "liq", "opp"}, "classic": {"key"}, "fibonacci": {"key"}, "supply_demand": {"bos"},
-         "breakout": {"key"}, "dtm_oc": {"sweep"}, "wyckoff": {"sweep"}, "rtm": {"bos", "key"}}
+         "breakout": {"key"}, "harmonic": set(), "dtm_oc": {"sweep"}, "wyckoff": {"sweep"}, "rtm": {"bos", "key"}}
 SHAPE = {"smc": "retest", "classic": "waves", "triangle": "measured", "fibonacci": "retest", "pivot_points": "steps",
          "supply_demand": "retest", "ichimoku": "two_leg", "moving_average": "waves", "rsi": "curve", "macd": "waves",
          "bollinger": "band", "trend": "channel", "breakout": "retest", "mean_reversion": "settle", "sp2l": "two_leg",
          "dtm_miracle": "curve", "dtm_trt": "retest", "dtm_oc": "direct", "dtm_ma": "waves", "dtm_cloud": "retest",
-         "wyckoff": "steps", "elliott": "abc", "rtm": "retest", "classic_patterns": "measured"}
+         "wyckoff": "steps", "elliott": "abc", "rtm": "retest", "classic_patterns": "measured",
+         "harmonic": "waves", "ict": "retest"}
 
 
 def via_level(ax, body, price, bias, unit):

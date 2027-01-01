@@ -21,8 +21,9 @@ NAMES = {"smc": "Smart Money Concepts", "classic": "Price Action", "triangle": "
          "rsi": "RSI Divergence", "macd": "MACD", "bollinger": "Bollinger Bands", "trend": "Trend Channel", "breakout": "Breakout",
          "mean_reversion": "Mean Reversion", "sp2l": "SP2L", "dtm_miracle": "DTM Miracle Score", "dtm_trt": "DTM Test & Retest",
          "dtm_oc": "DTM Original + Catalyst", "dtm_ma": "DTM MA Cross", "dtm_cloud": "DTM Cloud Test", "wyckoff": "Wyckoff",
-         "elliott": "Elliott Wave", "rtm": "RTM", "classic_patterns": "Classic Patterns", "htf": "Liquidity Sweep", "ltf": "Liquidity Sweep"}
-WIDE = {"triangle", "elliott", "wyckoff", "classic_patterns", "rtm", "fibonacci", "smc"}   # الگو باید کامل دیده شود
+         "elliott": "Elliott Wave", "rtm": "RTM", "classic_patterns": "Classic Patterns", "htf": "Liquidity Sweep", "ltf": "Liquidity Sweep",
+         "harmonic": "Harmonic Patterns", "ict": "ICT"}
+WIDE = {"harmonic", "triangle", "elliott", "wyckoff", "classic_patterns", "rtm", "fibonacci", "smc"}   # الگو باید کامل دیده شود
 
 
 def candle_data(ax):
@@ -153,7 +154,7 @@ def render(fig, path, symbol, tf, key, save):
     main = max(fig.axes, key=lambda a: a.get_position().height)
     body, H, L, C, up = candle_data(main)
     n, price = len(C), C[-1]
-    liquidity = key in ("htf", "ltf")
+    liquidity = key in ("htf", "ltf", "ict")
     sign = -1 if price < 0 else 1
     for group in (fig.texts, fig.lines, fig.patches, fig.artists):
         for art in list(group):

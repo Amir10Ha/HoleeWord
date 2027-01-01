@@ -7,11 +7,14 @@
 
 هر سبک فقط وقتی فرستاده می‌شه که «جهت تازه» پیدا کنه. دور اول فقط وضعیت فعلی ثبت می‌شه.
 """
+import html
 import json
 from collections import Counter, deque
 import numpy as np
 import os
 import random
+import re
+import shlex
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -35,7 +38,11 @@ import last_styles
 import liquidity_chart as lq
 import more_styles
 import studio
+import copies
+import tracker
 import triangle as tri
+import tv
+from watermark import watermark
 from pro_chart import add_indicators
 
 # ───────── تنظیمات ─────────
@@ -52,14 +59,14 @@ TOPICS = {                      # آیدی تاپیک: سبک‌هایی که م
 TOPIC_OF = {name: topic for topic, names in TOPICS.items() for name in names}
 TERMS_LINK = ""                 # لینک پیام «شرایط استفاده» (خالی = نشون داده نمی‌شه)
 START_LINK = "https://t.me/QuantexAI_Trader/1092"
-TIMEFRAMES = ["1d", "4h", "1h", "30m", "15m", "5m"]   # از بزرگ به کوچیک، که سقف پیام اول به تایم‌فریم‌های مهم‌تر برسه
+TIMEFRAMES = ["1h", "30m", "15m"]   # از بزرگ به کوچیک، که سقف پیام اول به تایم‌فریم‌های مهم‌تر برسه
 TOP = 20                        # تعداد ارزهای پرحجم
 MAX_PER_ROUND = 5               # سقف پیام هر سبک در هر دور
 SEND_CHART = True               # عکس چارت + متن
+AI_LINE = ""                    # خط امضای جدا زیر تحلیل (خالی = نشون داده نمی‌شه)
 ICT = True
 # ICT دو تایم‌فریم لازم داره: (ورود، ساختار، قانون resample، چند کندل ورود = یک کندل ساختار)
-ICT_PAIRS = [("1d", "1w", "W-MON", 7), ("4h", "1w", "W-MON", 42), ("1h", "1d", "1D", 24),
-             ("30m", "4h", "4h", 8), ("15m", "4h", "4h", 16), ("5m", "1h", "1h", 12)]
+ICT_PAIRS = [("1h", "1d", "1D", 24), ("30m", "4h", "4h", 8), ("15m", "4h", "4h", 16)]
 DELAY = 4
 # حداقل فاصله‌ی دو تحلیلِ هم‌تایم‌فریم (ثانیه)، مشترک بین همه‌ی سبک‌ها
 TF_GAP = {"5m": 30, "15m": 45, "30m": 60, "1h": 90, "4h": 120, "1d": 180}
@@ -71,35 +78,92 @@ STABLE = {"USDC", "FDUSD", "TUSD", "DAI", "USDP", "BUSD", "USD1", "USDE", "EUR",
 
 STYLES = {  # کلید: (اسم، هشتگ، جمله)
     "ICT": ("ICT", "#ICT", ""),
-    "smc": ("SMC", "#SMC", "شکست ساختار و اردر بلاک مسیر رو نشون می‌دن"),
-    "classic": ("پرایس اکشن", "#پرایس_اکشن", "سطح‌ها، خط روند و جهت میانگین‌ها"),
-    "harmonic": ("هارمونیک", "#هارمونیک", "الگو در نقطه‌ی D کامل شده"),
-    "triangle": ("مثلث", "#مثلث", "وضعیت ضلع صاف و شکست اون"),
-    "fibonacci": ("فیبوناچی", "#فیبوناچی", "اصلاح و ناحیه‌ی طلایی"),
-    "pivot_points": ("پیوت", "#پیوت", "جای قیمت نسبت به پیوت دوره‌ی قبل"),
-    "supply_demand": ("عرضه و تقاضا", "#عرضه_و_تقاضا", "نزدیک‌ترین ناحیه‌ای که هنوز نشکسته"),
-    "ichimoku": ("ایچیموکو", "#ایچیموکو", "قیمت نسبت به ابر، تنکان و کیجون"),
-    "moving_average": ("میانگین متحرک", "#میانگین_متحرک", "چیدمان EMAها و جای قیمت نسبت به EMA 200"),
-    "rsi": ("RSI", "#RSI", "قدرت حرکت و واگرایی"),
-    "macd": ("MACD", "#MACD", "هیستوگرام و خط صفر"),
-    "bollinger": ("بولینگر", "#بولینگر", "جای قیمت داخل باندها"),
-    "trend": ("روندی", "#روندی", "شیب و کیفیت کانال"),
-    "breakout": ("شکست", "#شکست", "خروج از رنج همراه حجم"),
-    "mean_reversion": ("بازگشت به میانگین", "#بازگشت_به_میانگین", "قیمت زیاد از میانگین دور شده"),
-    "sp2l": ("پورصمدی", "#پورصمدی", "اسپایک، P-Gap و پولبک به لول"),
-    "dtm_miracle": ("DTM امتیازی", "#DTM_امتیازی", "امتیاز برگشت از ۵"),
-    "dtm_trt": ("DTM TRT", "#DTM_TRT", "شکست سطح و ریتست"),
-    "dtm_oc": ("DTM OC", "#DTM_OC", "پین‌بار و بعدش کاتالیزور"),
-    "dtm_ma": ("DTM کراس", "#DTM_کراس", "اولین کراس بعد از چیدمان میانگین‌ها"),
-    "dtm_cloud": ("DTM ابر", "#DTM_ابر", "خروج از ابر و اولین تست"),
-    "wyckoff": ("وایکوف", "#وایکوف", "رنج، فاز و رویداد کلیدی"),
-    "elliott": ("الیوت", "#الیوت", "جای فعلی در موج‌شماری"),
-    "rtm": ("RTM", "#RTM", "ناحیه‌ی دست‌نخورده و سطح QM"),
-    "classic_patterns": ("الگوهای کلاسیک", "#الگوهای_کلاسیک", "تأیید الگو با بسته شدن کندل"),
+    "smc": ("SMC", "#SMC", "الگوریتم شکست ساختار و اردر بلاک رو ردیابی کرد"),
+    "classic": ("پرایس اکشن", "#پرایس_اکشن", "سطح‌ها، خط روند و میانگین‌ها خودکار رسم شدن"),
+    "harmonic": ("هارمونیک", "#هارمونیک", "اسکن نسبت‌ها: الگو در نقطه‌ی D کامل شده"),
+    "triangle": ("مثلث", "#مثلث", "ضلع صاف و شکستش با پردازش کندل‌ها پیدا شد"),
+    "fibonacci": ("فیبوناچی", "#فیبوناچی", "موج و ناحیه‌ی طلایی خودکار محاسبه شدن"),
+    "pivot_points": ("پیوت", "#پیوت", "سیستم، جای قیمت رو با پیوت دوره‌ی قبل سنجید"),
+    "supply_demand": ("عرضه و تقاضا", "#عرضه_و_تقاضا", "اسکنر نزدیک‌ترین ناحیه‌ی نشکسته رو پیدا کرد"),
+    "ichimoku": ("ایچیموکو", "#ایچیموکو", "ابر، تنکان و کیجون ماشینی بررسی شدن"),
+    "moving_average": ("میانگین متحرک", "#میانگین_متحرک", "چیدمان EMAها و EMA 200 خودکار سنجیده شد"),
+    "rsi": ("RSI", "#RSI", "الگوریتم قدرت حرکت و واگرایی رو پایش کرد"),
+    "macd": ("MACD", "#MACD", "هیستوگرام و خط صفر توی اسکن خودکار بررسی شدن"),
+    "bollinger": ("بولینگر", "#بولینگر", "سیستم جای قیمت داخل باندها رو اندازه گرفت"),
+    "trend": ("روندی", "#روندی", "شیب و کیفیت کانال عددی محاسبه شد"),
+    "breakout": ("شکست", "#شکست", "ردیاب، خروج از رنج و حجمش رو ثبت کرد"),
+    "mean_reversion": ("بازگشت به میانگین", "#بازگشت_به_میانگین", "محاسبه‌ی آماری: قیمت زیاد از میانگین دور شده"),
+    "sp2l": ("پورصمدی", "#پورصمدی", "اسکنر اسپایک، P-Gap و پولبک به لول رو شناسایی کرد"),
+    "dtm_miracle": ("DTM امتیازی", "#DTM_امتیازی", "امتیاز برگشت از ۵، محاسبه‌شده توسط الگوریتم"),
+    "dtm_trt": ("DTM TRT", "#DTM_TRT", "شکست سطح و ریتست خودکار ردیابی شد"),
+    "dtm_oc": ("DTM OC", "#DTM_OC", "پین‌بار و کاتالیزور بعدش ماشینی شناسایی شدن"),
+    "dtm_ma": ("DTM کراس", "#DTM_کراس", "سیستم اولین کراس بعد از چیدمان رو ثبت کرد"),
+    "dtm_cloud": ("DTM ابر", "#DTM_ابر", "خروج از ابر و اولین تست خودکار رصد شد"),
+    "wyckoff": ("وایکوف", "#وایکوف", "پردازش رنج: فاز و رویداد کلیدی مشخص شدن"),
+    "elliott": ("الیوت", "#الیوت", "موج‌شماری با کنترل خودکار قانون‌ها"),
+    "rtm": ("RTM", "#RTM", "اسکنر ناحیه‌ی دست‌نخورده و سطح QM رو پیدا کرد"),
+    "classic_patterns": ("الگوهای کلاسیک", "#الگوهای_کلاسیک", "تشخیص الگو با شرط بسته شدن کندل، بدون حدس چشمی"),
 }
-OPENERS = ["👀 یه نگاه به {c} بندازیم", "📡 چارت تازه‌ی {c} رسید", "🧭 {c} الان کجا ایستاده؟",
-           "🔍 {s} روی {c} چی می‌بینه؟", "⏱ عکس لحظه‌ای از {c}", "🗺 نقشه‌ی {c} در {tf}",
-           "⚡ یه زاویه‌ی تازه از {c}", "📌 {c} رو زیر نظر داریم"]
+# ───────── متن ریپلای اکانت دوم (هشدارها رو اینجا بنویس) ─────────
+# "" یعنی همون متن پیش‌فرض. می‌تونی از {coin} و {tf} هم استفاده کنی.
+# چند خط: "خط اول\n" "خط دوم"
+REPLY_DEFAULT = "ریسک در بازار معنی مرگ داره"
+REPLIES = {
+    "ICT": "",              # ICT
+    "smc": "",              # SMC
+    "classic": "",          # پرایس اکشن
+    "harmonic": "",         # هارمونیک
+    "triangle": "",         # مثلث
+    "fibonacci": "",        # فیبوناچی
+    "pivot_points": "",     # پیوت
+    "supply_demand": "",    # عرضه و تقاضا
+    "ichimoku": "",         # ایچیموکو
+    "moving_average": "",   # میانگین متحرک
+    "rsi": "",              # RSI
+    "macd": "",             # MACD
+    "bollinger": "",        # بولینگر
+    "trend": "",            # روندی
+    "breakout": "",         # شکست
+    "mean_reversion": "",   # بازگشت به میانگین
+    "sp2l": "",             # پورصمدی
+    "dtm_miracle": "",      # DTM امتیازی
+    "dtm_trt": "",          # DTM TRT
+    "dtm_oc": "",           # DTM OC
+    "dtm_ma": "",           # DTM کراس
+    "dtm_cloud": "",        # DTM ابر
+    "wyckoff": "",          # وایکوف
+    "elliott": "",          # الیوت
+    "rtm": "",              # RTM
+    "classic_patterns": "", # الگوهای کلاسیک
+}
+
+
+# ───────── کدی که متن و عکس ریپلای رو می‌سازه ─────────
+# خالی = فقط متن بالا. مثال:
+#   "make_reply.py --coin {coin} --tf {tf} --side {side} --style {style} --out {out}"
+# کدت باید عکس رو توی مسیر {out} ذخیره کنه و متن هشدار رو print کنه.
+REPLY_CMD_DEFAULT = ""
+REPLY_CMDS = {}             # دستور جدا برای یک سبک: {"rsi": "other.py --coin {coin} --out {out}"}
+
+
+def reply_command(name, symbol, tf, side):
+    values = {"{coin}": symbol.replace("USDT", ""), "{tf}": tf,
+              "{side}": "Long" if side > 0 else "Short", "{style}": name}
+    args = shlex.split(REPLY_CMDS.get(name) or REPLY_CMD_DEFAULT)
+    for key, value in values.items():
+        args = [a.replace(key, value) for a in args]
+    return args             # {out} موقع اجرا پر می‌شه
+
+
+def reply_text(name, symbol, tf):
+    text = REPLIES.get(name) or REPLY_DEFAULT
+    return text.replace("{coin}", symbol.replace("USDT", "")).replace("{tf}", tf)
+
+
+OPENERS = ["🤖 اسکنر روی {c} یه چیزی دید", "📡 داده‌های {c} همین الان پردازش شد",
+           "🧠 خوانش ماشینی از {c} در {tf}", "⚙️ الگوریتم {s} روی {c} فعال شد",
+           "🔎 رصد خودکار: {c} در {tf}", "🛰 سیستم {c} رو زیر نظر گرفته",
+           "📊 {c} از فیلتر {s} رد شد", "🤖 گزارش اسکن {c} · {tf}"]
 KEYS = {"Stage": "مرحله", "Level": "سطح", "Break direction": "جهت شکست", "Pattern": "الگو", "Status": "وضعیت",
         "Structure": "ساختار", "Schematic": "طرح", "Key event": "رویداد", "Range": "رنج", "Rules": "قانون‌ها",
         "Fresh zones": "ناحیه‌ی تازه", "Nearest zone": "نزدیک‌ترین ناحیه", "Nearest base": "نزدیک‌ترین پایه",
@@ -123,7 +187,9 @@ VALUES = {"Bullish": "صعودی", "Bearish": "نزولی", "Neutral": "خنثی
           "Thick": "ضخیم", "Thin": "نازک", "Waiting": "منتظر", "Premium": "گرون", "Discount": "ارزان",
           "Demand": "تقاضا", "Supply": "عرضه", "Stacked up": "مرتب صعودی", "Stacked down": "مرتب نزولی",
           "Tangled": "درهم", "Broke above": "شکست رو به بالا", "Broke below": "شکست رو به پایین",
-          "Inside range": "داخل رنج", "Up leg": "موج صعودی", "Down leg": "موج نزولی"}
+          "Inside range": "داخل رنج", "Spike done, waiting for pullback": "منتظر پولبک", "Pullback reached the level": "پولبک به لول رسید",
+    "Second leg extended": "لگ دوم ادامه داد",
+    "Up leg": "موج صعودی", "Down leg": "موج نزولی"}
 
 FOUND = {}          # خروجی سبکی که الان اجرا شده
 RENDER = [False]    # False = فقط تشخیص جهت (سریع‌تر)، True = ساخت عکس
@@ -171,7 +237,15 @@ def footer(fig, t, lines):
 
 cs.plan, cs.footer = plan, footer
 studio.INFO.setdefault("harmonic", ("Harmonic Patterns", "XABCD ratios", "#f5b942"))
-studio.CHANNEL = lq.CHANNEL = CHANNEL
+studio.CHANNEL = lq.CHANNEL = tv.CHANNEL = CHANNEL
+tv.install()                    # ظاهر چارت: زمینه‌ی سفید و کندل سیاه‌وسفید
+_chart_save = Figure.savefig
+
+
+def save_mono(fig, path, *args, **kwargs):
+    _chart_save(fig, path, *args, **kwargs)
+    Image.open(path).convert("L").convert("RGB").save(path)    # هیچ رنگی توی عکس نمونه
+    watermark(path)
 
 
 def functions():
@@ -181,7 +255,7 @@ def functions():
 
 def use_renderer(render):
     RENDER[0] = render
-    Figure.savefig = studio.savefig if render else (lambda *a, **k: None)
+    Figure.savefig = save_mono if render else (lambda *a, **k: None)
 
 
 def run_style(name, fn, df, symbol, tf, render=False):
@@ -247,11 +321,11 @@ def cell(value, table):
     return table.get(value, value).replace("|", "/")
 
 
-def message(name, symbol, tf, side, facts):
+def message(name, symbol, tf, side, facts, number):
     title, tag, sentence = STYLES[name]
     coin = symbol.replace("USDT", "")
     if name == "ICT":
-        sentence = "کف مهم جارو شد؛ حالا واکنش قیمت مهمه" if side > 0 else "سقف مهم جارو شد؛ حالا واکنش قیمت مهمه"
+        sentence = "ردیاب نقدینگی: کف مهم جارو شد؛ واکنش قیمت زیر رصده" if side > 0 else "ردیاب نقدینگی: سقف مهم جارو شد؛ واکنش قیمت زیر رصده"
     opener = random.choice(OPENERS).format(c=coin, s=title, tf=tf)
     rows = [("🧭 جهت احتمالی", "صعودی ↗️" if side > 0 else "نزولی ↘️"),
             ("⏱ تایم‌فریم", f"{tf} · {horizon(tf.split('+')[-1].strip())}")]
@@ -260,12 +334,31 @@ def message(name, symbol, tf, side, facts):
     links = f"[🚀 شروع از اینجا]({START_LINK})"
     if TERMS_LINK:
         links += f" · [📜 شرایط استفاده]({TERMS_LINK})"
-    return f"### 🎯 استراتژی {title} · {symbol}\n\n**{opener}**\n\n{table}\n> 🔎 {sentence}\n\n{links}\n\n{tag}"
+    signature = f"{AI_LINE}\n\n" if AI_LINE else ""
+    return (f"### 🎯 استراتژی {title} · {symbol}\n\n**{opener}**\n\n{table}\n> 🔎 {sentence}\n\n"
+            f"{signature}{links}\n\n{tag} {tag}_{number}")
 
 
 MAX_PER_MINUTE = 12             # سقف قطعی پیام در دقیقه (عکس و متن با هم یک پیام)
 # اول اجرا پر فرض می‌شه، که پیام‌های اجرای قبلی هم توی همین دقیقه حساب بشن
 MESSAGE_TIMES = deque([time.monotonic()] * MAX_PER_MINUTE, maxlen=MAX_PER_MINUTE)
+
+
+def pretty(name, symbol, tf, side, facts):
+    """متن گروه‌های دیگه (اکانت خودت): همون اطلاعات ربات، بدون جدول، لینک و شماره‌ی سیگنال"""
+    title, tag, sentence = STYLES[name]
+    coin = symbol.replace("USDT", "")
+    if name == "ICT":
+        sentence = "ردیاب نقدینگی: کف مهم جارو شد؛ واکنش قیمت زیر رصده" if side > 0 else "ردیاب نقدینگی: سقف مهم جارو شد؛ واکنش قیمت زیر رصده"
+    esc = lambda value: html.escape(value, quote=False)
+    lines = [f"🎯 <b>استراتژی {esc(title)} · {esc(symbol)}</b>",
+             esc(random.choice(OPENERS).format(c=coin, s=title, tf=tf)),
+             "━━━━━━━━━━━━",
+             ("🟢" if side > 0 else "🔴") + " جهت احتمالی: <b>" + ("صعودی ↗️" if side > 0 else "نزولی ↘️") + "</b>",
+             f"⏱ تایم‌فریم: <b>{tf} · {horizon(tf.split('+')[-1].strip())}</b>"]
+    lines += [f"🔹 {esc(cell(k, KEYS))}: <b>{esc(cell(v, VALUES))}</b>" for k, v in facts[:4]]
+    lines += ["━━━━━━━━━━━━", f"🔎 <i>{esc(sentence)}</i>", "", tag]
+    return "\n".join(lines)
 
 
 def wait_slot():
@@ -312,7 +405,86 @@ def send(text, chart_path, name=None):
     else:
         ok = telegram("sendRichMessage", chat_id=GROUP, rich_message={"markdown": text}, **topic)
     time.sleep(DELAY)
-    return ok is not None
+    return ok           # خود پیام (برای ساختن لینک) یا None
+
+
+def styled(markdown):
+    """دیزاین مخصوص اکانت معمولی: تیتر بولد، جدول داخل کادر نقل‌قول، بدون لینک"""
+    blocks, rows = [], []
+
+    def bold(value):
+        return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(value, quote=False))
+
+    for line in markdown.split("\n") + [""]:
+        if line.startswith("|"):
+            cells = [c.strip().replace("**", "") for c in line.strip("|").split("|")]
+            if not all(c and not c.strip(":-") for c in cells):       # خط جداکننده نه
+                value = html.escape(" | ".join(cells[1:]), quote=False)
+                rows.append(f"{html.escape(cells[0], quote=False)}: <b>{value}</b>")
+            continue
+        if rows:
+            blocks.append("<blockquote>" + "\n".join(rows) + "</blockquote>")
+            rows = []
+        if not line or re.search(r"\]\(https?://", line):              # بدون لینک
+            continue
+        if line.startswith("### "):
+            blocks.append(f"<b>{html.escape(line[4:], quote=False)}</b>")
+        elif line.startswith(">"):
+            blocks.append(f"<i>{bold(line[1:].strip())}</i>")
+        else:
+            blocks.append(bold(line))
+    return "\n\n".join(blocks)
+
+
+def win_message(trade):
+    """کپشن کارت سود: کارت اول، یا کارت ادامه‌دار (ریپلای روی کارت قبلی)"""
+    f = dict(tracker.fields_of(trade))
+    title, tag = STYLES[trade["name"]][:2]
+    side = "Long ↗️" if trade["side"] > 0 else "Short ↘️"
+    rows = [("🧭 جهت", side), ("🧠 استراتژی", title), ("⏱ تایم‌فریم", trade["tf"]),
+            ("📍 ورود", f["entry"]), ("🏁 بالاترین قیمت", f["last"])]
+    if not trade.get("card_id"):        # کارت اول
+        head = f"### 🎯 هدف لمس شد · {f['pair']}\n\n**💰 {f['profit']} سود** 🚀"
+    else:
+        old = f"+{(trade['sent_peak'] * 100 - tracker.FEE) * tracker.LEVERAGE:.2f}%"
+        if trade["peak"] > trade["sent_peak"]:
+            head = (f"### 🚀 سود بالاتر رفت · {f['pair']}\n\n"
+                    f"**💰 سود جدید: {f['profit']}** 🔥")
+            rows.insert(0, ("📊 سود قبلی", old))
+        else:
+            head = (f"### 💎 سقف سود · {f['pair']}\n\n"
+                    f"**💰 {f['profit']} سود**")
+    table = f"| {rows[0][0]} | {rows[0][1]} |\n|---|---|\n" + "".join(f"| {k} | {v} |\n" for k, v in rows[1:])
+    return (f"{head}\n\n{table}\n"
+            f"> 🕒 {f['date']} · {f['time']} تهران\n\n"
+            f"[🚀 شروع از اینجا]({START_LINK})\n\n{tag} #سود")
+
+
+def reply_card(trade, path):
+    """عکس و متن توی یک پیام، ریپلای روی همون تحلیل"""
+    if not trade.get("message_id"):
+        return None
+    topic = {"message_thread_id": TOPIC_OF[trade["name"]]} if TOPIC_OF.get(trade["name"]) else {}
+    with open(path, "rb") as f:
+        photo = f.read()
+    rich = {"markdown": "![](tg://photo?id=card)\n\n" + win_message(trade),
+            "media": [{"id": "card", "media": {"type": "photo", "media": "attach://card_file"}}]}
+    ok = telegram("sendRichMessage", files={"card_file": ("card.png", photo, "image/png")}, chat_id=GROUP,
+                  rich_message=json.dumps(rich, ensure_ascii=False),
+                  reply_parameters=json.dumps({"message_id": trade.get("card_id") or trade["message_id"]}), **topic)
+    if ok:      # مثل گروه: ریپلای روی کارت سود قبلی، و کارت اول روی خود تحلیل
+        first, card = trade.get("my_id"), trade.get("my_card_id")
+        replies = {**(first if isinstance(first, dict) else {}), **(card if isinstance(card, dict) else {})}
+        copies.add_card(trade["message_id"], styled(win_message(trade)), path, replies)
+    time.sleep(DELAY)
+    return ok
+
+
+def message_link(msg):
+    chat = msg.get("chat", {})
+    base = chat.get("username") or "c/" + str(GROUP)[4:]      # گروه خصوصی: لینک فقط برای اعضا باز می‌شه
+    thread = f"/{msg['message_thread_id']}" if msg.get("message_thread_id") else ""
+    return f"https://t.me/{base}{thread}/{msg['message_id']}"
 
 
 # ───────── خلاصه‌ی روزانه ─────────
@@ -327,25 +499,35 @@ def today():
     return (datetime.now(timezone.utc) + timedelta(hours=3, minutes=30)).strftime("%Y-%m-%d")
 
 
-def record(state, name, symbol, side):
-    state.setdefault("log", []).append([today(), name, symbol, side])
+def record(state, name, symbol, side, tf=""):
+    state.setdefault("log", []).append([today(), name, symbol, side, tf])
 
 
 def stats(items):
-    """(استراتژی‌ها به ترتیب تعداد، ارزها به ترتیب تعداد، تعداد صعودی)"""
-    styles, coins, up = {}, {}, 0
-    for _, name, symbol, side in items:
-        row = styles.setdefault(name, [0, 0])
-        row[0 if side > 0 else 1] += 1
-        coins.setdefault(symbol.replace("USDT", ""), []).append((name, side))
+    """استراتژی‌ها، ارزها و تایم‌فریم‌ها به ترتیبِ تعداد؛ هر کدوم [صعودی، نزولی] و تعداد کل صعودی."""
+    styles, coins, frames, up = {}, {}, {}, 0
+    for item in items:
+        name, symbol, side = item[1:4]
+        tf = item[4] if len(item) > 4 else ""      # لاگ‌های قدیمی تایم‌فریم ندارن
+        for table, key in ((styles, name), (coins, symbol.replace("USDT", "")), (frames, tf)):
+            if key:
+                table.setdefault(key, [0, 0])[0 if side > 0 else 1] += 1
         up += side > 0
-    return (sorted(styles.items(), key=lambda kv: -sum(kv[1])),
-            sorted(coins.items(), key=lambda kv: -len(kv[1])), up)
+    rank = lambda table: sorted(table.items(), key=lambda kv: -sum(kv[1]))
+    return rank(styles), rank(coins), rank(frames), up
 
 
 def mood(up, total):
-    down = total - up
-    return ("بیشتر صعودی", "MOSTLY UP") if up > down else ("بیشتر نزولی", "MOSTLY DOWN") if down > up else ("متعادل", "BALANCED")
+    share = up / total
+    if share >= 0.55:
+        return "بیشتر صعودی", "MOSTLY UP"
+    if share <= 0.45:
+        return "بیشتر نزولی", "MOSTLY DOWN"
+    return "متعادل", "BALANCED"
+
+
+def english(name):
+    return ENGLISH.get(name, name.replace("_", " ").title())
 
 
 def summary_card(day, items, path):
@@ -355,69 +537,95 @@ def summary_card(day, items, path):
 
     def text(x, y, value, size, fill="#F4F6FB", anchor="la"):
         font = ImageFont.truetype(os.path.join(fonts, "DejaVuSans-Bold.ttf"), size)
-        draw.text((x, y), value, font=font, fill=fill, anchor=anchor)
+        draw.text((x, y), str(value), font=font, fill=fill, anchor=anchor)
 
-    def box(x0, y0, x1, y1, fill=CARD):
-        draw.rounded_rectangle([x0, y0, x1, y1], 26, fill=fill, outline=EDGE, width=2)
+    def box(x0, y0, x1, y1):
+        draw.rounded_rectangle([x0, y0, x1, y1], 28, fill=CARD, outline=EDGE, width=2)
 
-    styles, coins, up = stats(items)
-    total = len(items)
-    draw.rectangle([0, 0, 1080, 10], fill=PURPLE)
-    text(48, 56, "DAILY RADAR", 68)
-    text(48, 142, f"QuantexAI · {day}", 30, MUTE)
-    text(1032, 40, str(total), 120, PURPLE, "ra")
-    text(1032, 170, "POSTS", 26, MUTE, "ra")
-    box(48, 230, 1032, 450)
-    text(84, 262, "MARKET MOOD", 28, MUTE)
-    text(996, 256, mood(up, total)[1], 36, UP if up * 2 >= total else DOWN, "ra")
-    blue = round(12 * up / total)
-    for i in range(12):
-        draw.rounded_rectangle([84 + i * 76, 322, 148 + i * 76, 372], 12, fill=UP if i < blue else DOWN)
-    text(84, 395, f"{up} bullish", 30, UP)
-    text(996, 395, f"{total - up} bearish", 30, DOWN, "ra")
-    box(48, 478, 1032, 960)
-    text(84, 510, "TOP STRATEGIES", 28, MUTE)
-    biggest = max(sum(v) for _, v in styles)
-    for i, (name, (a, b)) in enumerate(styles[:4]):
-        y = 575 + i * 94
-        text(84, y + 6, str(i + 1), 34, PURPLE)
-        text(140, y + 8, ENGLISH.get(name, name.replace("_", " ").title()), 30)
-        draw.rounded_rectangle([420, y + 8, 920, y + 46], 19, fill="#182038")
-        mid = 420 + 500 * a // biggest
-        end = 420 + 500 * (a + b) // biggest
+    def split(x0, y0, x1, y1, a, b):
+        """نوار دو رنگِ صعودی/نزولی."""
+        radius = (y1 - y0) // 2
+        bar = Image.new("RGB", (max(x1 - x0, radius * 2), y1 - y0), DOWN if b else UP)
         if a:
-            draw.rounded_rectangle([420, y + 8, mid, y + 46], 19, fill=UP)
-        if b:
-            start = mid + 6 if a else mid
-            draw.rounded_rectangle([start, y + 8, max(end, start + 20), y + 46], 9, fill=DOWN)
-        text(996, y + 6, str(a + b), 36, anchor="ra")
-    text(48, 995, "MOST WATCHED", 28, MUTE)
-    for i, (coin, seen) in enumerate(coins[:3]):
-        x = 48 + i * 336
-        box(x, 1040, x + 312, 1220)
-        text(x + 156, 1100, coin[:7], 54, anchor="mm")
-        text(x + 156, 1175, f"{len(seen)} posts", 30, PURPLE if i == 0 else MUTE, "mm")
-    text(48, 1275, CHANNEL, 32, PURPLE)
-    text(1032, 1275, "For education only", 26, MUTE, "ra")
+            ImageDraw.Draw(bar).rectangle([0, 0, bar.width * a // (a + b), bar.height], fill=UP)
+        mask = Image.new("L", bar.size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, bar.width - 1, bar.height - 1], radius, fill=255)
+        image.paste(bar, (x0, y0), mask)
+
+    styles, coins, frames, up = stats(items)
+    total, down = len(items), len(items) - up
+    draw.rectangle([0, 0, 1080, 10], fill=PURPLE)
+    text(48, 52, "DAILY RADAR", 66)
+    text(48, 136, day, 30, MUTE)
+    text(1032, 70, "QuantexAI", 38, PURPLE, "ra")
+
+    box(48, 196, 1032, 520)
+    ring = [92, 228, 352, 488]
+    draw.pieslice(ring, 0, 360, fill=DOWN)
+    if up:
+        draw.pieslice(ring, -90, -90 + 360 * up / total, fill=UP)
+    draw.ellipse([124, 260, 320, 456], fill=CARD)
+    text(222, 342, total, 58 if total < 1000 else 48, anchor="mm")
+    text(222, 396, "POSTS", 22, MUTE, "mm")
+    text(400, 240, mood(up, total)[1], 46)
+    for i, (label, value, color) in enumerate((("BULLISH", up, UP), ("BEARISH", down, DOWN))):
+        y = 326 + i * 62
+        draw.rounded_rectangle([400, y + 6, 424, y + 30], 7, fill=color)
+        text(442, y, label, 30, MUTE)
+        text(996, y, f"{value}  ·  {round(100 * value / total)}%", 32, color, "ra")
+    text(400, 456, f"{len(styles)} strategies  ·  {len(coins)} coins", 27, MUTE)
+
+    box(48, 544, 1032, 994)
+    text(84, 572, "TOP STRATEGIES", 27, MUTE)
+    biggest = sum(styles[0][1])
+    for i, (name, (a, b)) in enumerate(styles[:5]):
+        y = 636 + i * 70
+        text(84, y, i + 1, 32, PURPLE)
+        text(134, y + 3, english(name), 28)
+        draw.rounded_rectangle([450, y + 5, 880, y + 33], 14, fill="#182038")
+        split(450, y + 5, 450 + max(28, 430 * (a + b) // biggest), y + 33, a, b)
+        text(996, y, a + b, 32, anchor="ra")
+
+    text(48, 1022, "MOST WATCHED", 27, MUTE)
+    for i, (coin, (a, b)) in enumerate(coins[:4]):
+        x = 48 + i * 252
+        box(x, 1066, x + 228, 1230)
+        text(x + 114, 1110, coin[:7], 42, anchor="mm")
+        text(x + 114, 1160, f"{a + b} posts", 25, MUTE, "mm")
+        split(x + 30, 1192, x + 198, 1208, a, b)
+
+    text(48, 1274, CHANNEL, 32, PURPLE)
+    text(1032, 1278, "For education only", 25, MUTE, "ra")
     image.save(path)
 
 
 def summary_text(items):
-    styles, coins, up = stats(items)
+    styles, coins, frames, up = stats(items)
     total = len(items)
-    blue = round(12 * up / total)
-    medals = ["🥇", "🥈", "🥉"]
-    rows = "".join(f"| {medals[i] if i < 3 else i + 1} | {STYLES[name][0]} | {sum(v)} |\n"
-                   for i, (name, v) in enumerate(styles))
-    watched = " · ".join(f"`{coin}` {len(seen)} بار" for coin, seen in coins[:3])
-    detail = "".join(f"- **{coin}:** " + " · ".join(f"{STYLES[n][0]} {'↗️' if s > 0 else '↘️'}" for n, s in dict.fromkeys(seen)) + "\n"
-                     for coin, seen in coins)
-    return (f"### 🗞 گزارش دیروز QUANTEX\n\n**{total} نگاه تازه به بازار، از {len(styles)} استراتژی**\n\n"
-            f"> 🧭 **حال‌وهوای روز: {mood(up, total)[0]}**\n>\n> ↗️ {'▰' * blue}{'▱' * (12 - blue)} ↘️\n>\n"
-            f"> {up} صعودی · {total - up} نزولی\n\n**🏆 پرکارترین استراتژی‌ها**\n\n"
-            f"| رتبه | استراتژی | پست |\n|:---:|---|:---:|\n{rows}\n**🪙 ارزهای زیر ذره‌بین**\n\n{watched}\n\n"
-            f"<details><summary>🔎 ریز استراتژی‌ها روی هر ارز</summary>\n\n{detail}\n</details>\n\n"
-            f"[🚀 شروع از اینجا]({START_LINK})\n\n#خلاصه_روزانه")
+    blue = round(10 * up / total)
+
+    def table(title, rows):
+        head = f"| {title} | ↗️ | ↘️ | جمع |\n|---|:---:|:---:|:---:|\n"
+        return head + "".join(f"| {label} | {a} | {b} | **{a + b}** |\n" for label, (a, b) in rows)
+
+    def fold(title, body):
+        return f"<details><summary>{title}</summary>\n\n{body}\n</details>\n\n"
+
+    named = [(STYLES[n][0], v) for n, v in styles]
+    medals = ["🥇 ", "🥈 ", "🥉 "]
+    best = [(medals[i] + label, v) for i, (label, v) in enumerate(named[:3])]
+    out = (f"### 🗞 گزارش دیروز QUANTEX\n\n"
+           f"**{total} نگاه تازه · {len(styles)} استراتژی · {len(coins)} ارز**\n\n"
+           f"> 🧭 **حال‌وهوای بازار: {mood(up, total)[0]}**\n>\n"
+           f"> {'🟦' * blue}{'🟨' * (10 - blue)}\n>\n"
+           f"> ↗️ {up} صعودی · ↘️ {total - up} نزولی\n\n"
+           f"**🏆 سه استراتژی پرکار**\n\n{table('استراتژی', best)}\n"
+           f"**🪙 زیر ذره‌بین**\n\n{table('ارز', coins[:5])}\n")
+    out += fold("📚 همه‌ی استراتژی‌ها", table("استراتژی", named))
+    out += fold("🪙 همه‌ی ارزها", table("ارز", coins))
+    if frames:
+        out += fold("⏱ به تفکیک تایم‌فریم", table("تایم‌فریم", frames))
+    return out + f"[🚀 شروع از اینجا]({START_LINK})\n\n#خلاصه_روزانه"
 
 
 def daily_summary(state):
@@ -463,6 +671,8 @@ SENT = [0]
 
 
 def flush(state):
+    if copies.pump(report):
+        save_state(state)
     """حداکثر یک تحلیل می‌فرسته، اگه فاصله‌ها رعایت شده باشه."""
     now = time.time()
     if now - LAST_SENT.get("any", 0) < MIN_GAP:
@@ -477,9 +687,22 @@ def flush(state):
         name, symbol, side = item["name"], item["symbol"], item["side"]
         try:
             path = item["draw"]() if SEND_CHART else None
-            if send(message(name, symbol, item["label"], side, item["facts"]), path, name):
+            counts = state.setdefault("count", {})      # شماره‌ی سیگنال هر سبک، از اول تا حالا
+            number = counts.get(name, 0) + 1
+            text = message(name, symbol, item["label"], side, item["facts"], number)
+            msg = send(text, path, name)
+            if msg:
+                counts[name] = number      # فقط ارسالِ موفق شمرده می‌شه
                 state["dir"][key] = item["value"]
-                record(state, name, symbol, side)
+                record(state, name, symbol, side, tf)
+                copies.add_analysis(msg["message_id"], pretty(name, symbol, item["label"], side, item["facts"]), path, tf,
+                                    reply=reply_text(name, symbol, item["label"]),
+                                    cmd=reply_command(name, symbol, item["label"], side))
+                try:
+                    tracker.add(state, binance, name, symbol, tf, side,
+                                message_id=msg["message_id"], link=message_link(msg))
+                except Exception as error:
+                    report("warning", f"ثبت معامله‌ی {symbol} ارور داد: {type(error).__name__}: {error}")
                 save_state(state)
                 SENT[0] += 1
                 print("✅", symbol, tf, name, flush=True)
@@ -599,6 +822,7 @@ def main():
     minutes = float(sys.argv[sys.argv.index("--minutes") + 1]) if "--minutes" in sys.argv else None
     deadline = time.time() + minutes * 60 if minutes else float("inf")
     state = load_state()
+    copies.bind(state)
     state["candle"] = {}      # صف بعد از ری‌استارت خالیه، پس همه دوباره بررسی می‌شن
     if not state["dir"]:
         print("دور اول: سیگنال‌هایی که همین الان فعالن ارسال می‌شن.")
@@ -616,6 +840,8 @@ def main():
                 print("ارزها:", " ".join(s.replace("USDT", "") for s in symbols))
             daily_summary(state)
             started = time.time()
+            tracker.update(state, binance, report, reply_card)
+            save_state(state)
             scan(state, symbols)
             print(time.strftime("%H:%M"), f"بررسی تموم شد ({int(time.time() - started)} ثانیه)، ارسال تا الان: {SENT[0]}، در صف: {len(QUEUE)}")
         except requests.RequestException as error:
