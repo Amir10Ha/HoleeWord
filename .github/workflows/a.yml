@@ -25,14 +25,34 @@ jobs:
         run: |
           echo "▶️ نصب کتابخانه‌ها"
           pip install -r requirements.txt || { echo "::error::نصب کتابخانه‌ها ارور داد"; exit 1; }
+      - name: Restore pending photos
+        uses: actions/cache/restore@v4
+        with:
+          path: out/copies
+          key: copies-${{ github.run_id }}
+          restore-keys: copies-
       - name: Run bot (5h30m)
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          COPY_CHAT: ${{ secrets.COPY_CHAT }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          TG_SESSION2: ${{ secrets.TG_SESSION2 }}
+          COPY_MIN_MINUTES: ${{ vars.COPY_MIN_MINUTES }}
+          COPY_MAX_MINUTES: ${{ vars.COPY_MAX_MINUTES }}
+          COPY_MIN_MESSAGES: ${{ vars.COPY_MIN_MESSAGES }}
           WORKFLOW_NAME: ${{ github.workflow }}
         run: |
           test -n "$BOT_TOKEN" || { echo "::error::BOT_TOKEN توی Secrets نیست"; exit 1; }
           echo "▶️ شروع ربات"
           python -u auto.py --minutes 330
+      - name: Save pending photos
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: out/copies
+          key: copies-${{ github.run_id }}
       - name: Save state
         if: always()
         run: |
@@ -40,6 +60,7 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add auto_state.json
+          [ -f winners.txt ] && git add winners.txt
           git diff --cached --quiet && exit 0
           git commit -m "state [skip ci]"
           git pull --rebase && git push || { echo "::error::ذخیره‌ی auto_state.json توی ریپو ارور داد"; exit 1; }
