@@ -1,0 +1,269 @@
+  --time "22:34:00" \
+  --date "2027-01-01" \
+  --pair "PUMPUSDT" \
+  --side "Short" \
+  --lev "100X" \
+  --profit "+167.59%" \
+  --entry "0.00382900" \
+  --last "0.00376100" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2093"
+
+  --time "23:44:00" \
+  --date "2027-01-01" \
+  --pair "BANANAUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+363.19%" \
+  --entry "5.2520" \
+  --last "5.4480" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2218"
+
+  --time "23:41:00" \
+  --date "2027-01-01" \
+  --pair "NEARUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+91.09%" \
+  --entry "2.6710" \
+  --last "2.6980" \
+  --link "https://t.me/QuantexAI_Trader_Global/47/2147"
+
+  --time "23:33:00" \
+  --date "2027-01-01" \
+  --pair "ENAUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+197.53%" \
+  --entry "0.13010000" \
+  --last "0.13280000" \
+  --link "https://t.me/QuantexAI_Trader_Global/51/2086"
+
+  --time "23:41:00" \
+  --date "2027-01-01" \
+  --pair "NEARUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+102.44%" \
+  --entry "2.6680" \
+  --last "2.6980" \
+  --link "https://t.me/QuantexAI_Trader_Global/49/2141"
+
+  --time "23:41:00" \
+  --date "2027-01-01" \
+  --pair "NEARUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+98.65%" \
+  --entry "2.6690" \
+  --last "2.6980" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2158"
+
+  --time "23:45:00" \
+  --date "2027-01-01" \
+  --pair "HOMEUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+349.87%" \
+  --entry "0.00917000" \
+  --last "0.00950000" \
+  --link "https://t.me/QuantexAI_Trader_Global/47/2084"
+
+  --time "23:41:00" \
+  --date "2027-01-01" \
+  --pair "NEARUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+140.49%" \
+  --entry "2.6580" \
+  --last "2.6980" \
+  --link "https://t.me/QuantexAI_Trader_Global/49/2138"
+
+  --time "23:19:00" \
+  --date "2027-01-01" \
+  --pair "ZECUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+137.91%" \
+  --entry "1,020.9" \
+  --last "1,036.0" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2121"
+
+  --time "23:19:00" \
+  --date "2027-01-01" \
+  --pair "ZECUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+112.13%" \
+  --entry "1,023.5" \
+  --last "1,036.0" \
+  --link "https://t.me/QuantexAI_Trader_Global/49/2129"
+
+  --time "23:19:00" \
+  --date "2027-01-01" \
+  --pair "ZECUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+152.84%" \
+  --entry "1,019.4" \
+  --last "1,036.0" \
+  --link "https://t.me/QuantexAI_Trader_Global/47/2131"
+
+  --time "23:19:00" \
+  --date "2027-01-01" \
+  --pair "ZECUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+139.90%" \
+  --entry "1,020.7" \
+  --last "1,036.0" \
+  --link "https://t.me/QuantexAI_Trader_Global/49/2132"
+
+  --time "23:19:00" \
+  --date "2027-01-01" \
+  --pair "ZECUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+136.91%" \
+  --entry "1,021.0" \
+  --last "1,036.0" \
+  --link "https://t.me/QuantexAI_Trader_Global/49/2133"
+
+  --time "00:18:00" \
+  --date "2027-01-02" \
+  --pair "BANANAUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+1134.41%" \
+  --entry "5.3390" \
+  --last "5.9500" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2246"
+
+  --time "01:06:00" \
+  --date "2027-01-02" \
+  --pair "ENAUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+101.38%" \
+  --entry "0.12570000" \
+  --last "0.12710000" \
+  --link "https://t.me/QuantexAI_Trader_Global/47/2325"
+
+  --time "01:06:00" \
+  --date "2027-01-02" \
+  --pair "ENAUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+93.34%" \
+  --entry "0.12580000" \
+  --last "0.12710000" \
+  --link "https://t.me/QuantexAI_Trader_Global/47/2330"
+
+  --time "01:05:00" \
+  --date "2027-01-02" \
+  --pair "BANANAUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+258.19%" \
+  --entry "5.3320" \
+  --last "5.4750" \
+  --link "https://t.me/QuantexAI_Trader_Global/47/2341"
+
+  --time "01:10:00" \
+  --date "2027-01-02" \
+  --pair "WLDUSDT" \
+  --side "Short" \
+  --lev "100X" \
+  --profit "+98.79%" \
+  --entry "0.22060000" \
+  --last "0.21820000" \
+  --link "https://t.me/QuantexAI_Trader_Global/49/2336"
+
+  --time "01:05:00" \
+  --date "2027-01-02" \
+  --pair "BANANAUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+318.24%" \
+  --entry "5.3010" \
+  --last "5.4750" \
+  --link "https://t.me/QuantexAI_Trader_Global/49/2338"
+
+  --time "00:18:00" \
+  --date "2027-01-02" \
+  --pair "BANANAUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+1416.93%" \
+  --entry "5.2070" \
+  --last "5.9500" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2206"
+
+  --time "01:36:00" \
+  --date "2027-01-02" \
+  --pair "WLDUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+150.26%" \
+  --entry "0.21840000" \
+  --last "0.22190000" \
+  --link "https://t.me/QuantexAI_Trader_Global/47/2324"
+
+  --time "01:51:00" \
+  --date "2027-01-02" \
+  --pair "ENAUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+102.00%" \
+  --entry "0.12500000" \
+  --last "0.12640000" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2406"
+
+  --time "02:13:00" \
+  --date "2027-01-02" \
+  --pair "BICOUSDT" \
+  --side "Short" \
+  --lev "100X" \
+  --profit "+286.38%" \
+  --entry "0.00911000" \
+  --last "0.00884000" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2425"
+
+  --time "02:41:00" \
+  --date "2027-01-02" \
+  --pair "BICOUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+185.65%" \
+  --entry "0.00920000" \
+  --last "0.00938000" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2467"
+
+  --time "02:41:00" \
+  --date "2027-01-02" \
+  --pair "BICOUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+196.75%" \
+  --entry "0.00919000" \
+  --last "0.00938000" \
+  --link "https://t.me/QuantexAI_Trader_Global/47/2470"
+
+  --time "02:41:00" \
+  --date "2027-01-02" \
+  --pair "BICOUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+185.65%" \
+  --entry "0.00920000" \
+  --last "0.00938000" \
+  --link "https://t.me/QuantexAI_Trader_Global/47/2472"
+
+  --time "02:41:00" \
+  --date "2027-01-02" \
+  --pair "BICOUSDT" \
+  --side "Long" \
+  --lev "100X" \
+  --profit "+130.54%" \
+  --entry "0.00925000" \
+  --last "0.00938000" \
+  --link "https://t.me/QuantexAI_Trader_Global/45/2473"
